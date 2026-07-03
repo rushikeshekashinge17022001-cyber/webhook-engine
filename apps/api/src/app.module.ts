@@ -2,10 +2,13 @@ import { Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { BullModule } from '@nestjs/bullmq';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ScheduleModule } from '@nestjs/schedule';
 import Redis from 'ioredis';
 import configuration, { AppConfig } from './config/configuration';
 import { envValidationSchema } from './config/env.validation';
 import { mongooseConfigFactory } from './database/mongoose.providers';
+import { IndexVerificationService } from './database/index-verification.service';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { IngestionModule } from './modules/ingestion/interface/ingestion.module';
@@ -49,6 +52,26 @@ import { HealthController } from './health.controller';
         return { connection };
       },
     }),
+    // ThrottlerModule is @Global() internally, so ThrottlerGuard (applied
+    // via @UseGuards on IngestionController, a different module) can
+    // resolve its dependencies without IngestionModule importing it too.
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const app = configService.get<AppConfig>('app');
+        return {
+          throttlers: [
+            {
+              ttl: app?.rateLimit.ttlMs ?? 60_000,
+              limit: app?.rateLimit.max ?? 300,
+            },
+          ],
+        };
+      },
+    }),
+    // Powers DispatchReconciliationScheduler (ingestion module) — retries
+    // any WebhookEvent whose evaluation job failed to enqueue.
+    ScheduleModule.forRoot(),
     TenantsModule,
     AuditModule,
     IngestionModule,
@@ -57,6 +80,6 @@ import { HealthController } from './health.controller';
     ActionsModule,
   ],
   controllers: [HealthController],
-  providers: [CorrelationLoggerService],
+  providers: [CorrelationLoggerService, IndexVerificationService],
 })
 export class AppModule {}

@@ -7,6 +7,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
 import { WebhookSignatureGuard } from '../../../common/guards/webhook-signature.guard';
@@ -25,10 +26,12 @@ import { IngestWebhookUseCase } from '../application/use-cases/ingest-webhook.us
  * POST /ingest/:tenantId/:source — the URL a tenant configures on the
  * source platform (e.g. their Shopify webhook settings) encodes both the
  * tenant and the source, since third-party platforms cannot be made to
- * send our internal auth headers. TenantGuard resolves/validates the
- * tenant from :tenantId; WebhookSignatureGuard then verifies the
- * signature using that tenant's secret before this handler runs at all —
- * spoofed/malformed requests never reach here, let alone the database.
+ * send our internal auth headers. Guards run in array order:
+ * ThrottlerGuard rejects a flood by IP before it costs a Mongo tenant
+ * lookup; TenantGuard resolves/validates the tenant from :tenantId;
+ * WebhookSignatureGuard then verifies the signature using that tenant's
+ * secret before this handler runs at all — spoofed/malformed requests
+ * never reach here, let alone the database.
  */
 @Controller('ingest')
 export class IngestionController {
@@ -39,7 +42,7 @@ export class IngestionController {
   ) {}
 
   @Post(':tenantId/:source')
-  @UseGuards(TenantGuard, WebhookSignatureGuard)
+  @UseGuards(ThrottlerGuard, TenantGuard, WebhookSignatureGuard)
   async ingest(
     @Param('source') source: string,
     @Body() payload: Record<string, unknown> | undefined,

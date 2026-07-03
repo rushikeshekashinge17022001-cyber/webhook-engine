@@ -10,6 +10,12 @@ import {
 } from '../infrastructure/schemas/webhook-event.schema';
 import { WebhookEventMongoRepository } from '../infrastructure/repositories/webhook-event.mongo-repository';
 import { WEBHOOK_EVENT_REPOSITORY } from '../domain/repositories/webhook-event.repository.interface';
+import {
+  IngestionDispatchFailure,
+  IngestionDispatchFailureSchema,
+} from '../infrastructure/schemas/ingestion-dispatch-failure.schema';
+import { IngestionDispatchFailureMongoRepository } from '../infrastructure/repositories/ingestion-dispatch-failure.mongo-repository';
+import { INGESTION_DISPATCH_FAILURE_REPOSITORY } from '../domain/repositories/ingestion-dispatch-failure.repository.interface';
 import { ShopifyAdapter } from '../infrastructure/adapters/shopify.adapter';
 import { GenericAdapter } from '../infrastructure/adapters/generic.adapter';
 import {
@@ -17,6 +23,8 @@ import {
   WebhookAdapterRegistry,
 } from '../infrastructure/adapters/webhook-adapter.registry';
 import { IngestWebhookUseCase } from '../application/use-cases/ingest-webhook.use-case';
+import { ReconcileDispatchFailuresUseCase } from '../application/use-cases/reconcile-dispatch-failures.use-case';
+import { DispatchReconciliationScheduler } from '../infrastructure/schedulers/dispatch-reconciliation.scheduler';
 import { JOB_QUEUE_NAME } from '../../jobs/infrastructure/queues/queue.constants';
 import { IngestionController } from './ingestion.controller';
 
@@ -24,6 +32,10 @@ import { IngestionController } from './ingestion.controller';
   imports: [
     MongooseModule.forFeature([
       { name: WebhookEvent.name, schema: WebhookEventSchema },
+      {
+        name: IngestionDispatchFailure.name,
+        schema: IngestionDispatchFailureSchema,
+      },
     ]),
     // Registering the same queue name here and in jobs.module.ts is normal
     // and supported — both point at the same Redis-backed queue; ingestion
@@ -36,6 +48,10 @@ import { IngestionController } from './ingestion.controller';
     {
       provide: WEBHOOK_EVENT_REPOSITORY,
       useClass: WebhookEventMongoRepository,
+    },
+    {
+      provide: INGESTION_DISPATCH_FAILURE_REPOSITORY,
+      useClass: IngestionDispatchFailureMongoRepository,
     },
     ShopifyAdapter,
     GenericAdapter,
@@ -53,6 +69,8 @@ import { IngestionController } from './ingestion.controller';
     WebhookSignatureGuard,
     IdempotencyPipe,
     IngestWebhookUseCase,
+    ReconcileDispatchFailuresUseCase,
+    DispatchReconciliationScheduler,
   ],
   // WEBHOOK_EVENT_REPOSITORY is exported for jobs.module.ts: JobProcessor
   // needs read access to the WebhookEvent that triggered an evaluation job.

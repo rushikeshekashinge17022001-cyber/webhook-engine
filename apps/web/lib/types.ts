@@ -85,6 +85,18 @@ export interface CreateRuleInput {
   actions: RuleAction[];
 }
 
+export interface AuditLogEntry {
+  _id: string;
+  tenantId: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  actor?: string;
+  correlationId?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface DeadLetterEntry {
   id: string;
   tenantId: string;

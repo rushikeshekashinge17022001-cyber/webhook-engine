@@ -63,6 +63,10 @@ surfacing later as a confusing runtime error deep in a processor.
 | `SHOPIFY_WEBHOOK_SECRET` | yes | — | Fallback specifically for the `shopify` source adapter |
 | `JOB_MAX_ATTEMPTS` | no | `5` | Retries per action before dead-lettering |
 | `JOB_BACKOFF_MS` | no | `2000` | Base delay for exponential backoff between action attempts |
+| `MAX_WEBHOOK_BODY_SIZE` | no | `2mb` | Request body cap on `/ingest/*` — see [ADR 0005](docs/adr/0005-ingestion-hardening.md) |
+| `ENQUEUE_TIMEOUT_MS` | no | `3000` | How long ingestion waits for the evaluation job to enqueue before acking anyway and queuing it for reconciliation |
+| `INGEST_RATE_LIMIT_TTL_MS` / `INGEST_RATE_LIMIT_MAX` | no | `60000` / `300` | Per-IP rate limit window/count on `/ingest/*` |
+| `DISPATCH_RECONCILE_INTERVAL_MS` / `DISPATCH_RECONCILE_MAX_ATTEMPTS` | no | `30000` / `10` | How often, and how many times, the reconciliation sweep retries an event whose evaluation job failed to enqueue |
 | `PORT` | no | `3000` | |
 | `LOG_LEVEL` | no | `info` | |
 | `CORS_ORIGIN` | no | `http://localhost:3001` | |
@@ -107,6 +111,7 @@ extension without touching the evaluation/dispatch code:
 | `job_replays` | insert-only | Audit trail specifically for "someone replayed this job": who, when, which attempts it produced |
 | `dead_letter_queue` | mutable (removed on successful reprocess... in practice just queried) | Its own collection, not a status enum on `JobExecution`, so an operator can list/query/reprocess exhausted actions directly without reconstructing state from job history |
 | `audit_logs` | insert-only | Cross-cutting: tenant creation, rule create/update, replay triggers — every mutating action across modules, not just replays |
+| `ingestion_dispatch_failures` | mutable | Not tenant-scoped like the rest — a system ledger of WebhookEvents whose evaluation job failed to enqueue (e.g. a Redis blip), swept by a scheduler until the hand-off succeeds. See [ADR 0005](docs/adr/0005-ingestion-hardening.md) |
 
 Every tenant-scoped collection carries a `tenantId` and is covered by
 `tenantScopePlugin` (see [ADR 0003](docs/adr/0003-tenant-isolation-mechanism.md)).
@@ -289,3 +294,6 @@ change:
 - [0002 — Retry/backoff and FlowProducer](docs/adr/0002-retry-backoff-and-flowproducer.md)
 - [0003 — Tenant isolation mechanism](docs/adr/0003-tenant-isolation-mechanism.md)
 - [0004 — Clean architecture layering](docs/adr/0004-clean-architecture-layering.md)
+- [0005 — Ingestion hardening: rate limiting, bounded bodies, dispatch reconciliation](docs/adr/0005-ingestion-hardening.md)
+
+

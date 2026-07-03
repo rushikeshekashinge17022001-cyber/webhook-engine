@@ -1,0 +1,503 @@
+{
+  "info": {
+    "name": "Webhook Automation Engine",
+    "description": "Full API for the webhook engine: tenants, rules, ingestion (signed webhooks), jobs, and dead-letter/replay. Run folders top-to-bottom — later requests reuse {{tenantId}}, {{ruleId}}, {{jobId}}, {{deadLetterId}} saved automatically by the earlier ones' test scripts. Everything you do here shows up in the dashboard at http://localhost:3001 for the same tenant.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "webhookSecret", "value": "acme-secret" },
+    { "key": "shopifySecret", "value": "change-me-shopify-secret" },
+    { "key": "tenantId", "value": "" },
+    { "key": "ruleId", "value": "" },
+    { "key": "failingRuleId", "value": "" },
+    { "key": "jobId", "value": "" },
+    { "key": "deadLetterId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Tenants",
+      "item": [
+        {
+          "name": "Create Tenant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('tenantId', json._id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));",
+                  "pm.test('tenantId captured', () => pm.expect(json._id).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme\",\n  \"slug\": \"acme\",\n  \"webhookSecret\": \"{{webhookSecret}}\"\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/tenants", "host": ["{{baseUrl}}"], "path": ["tenants"] },
+            "description": "Ungated (operator action, not tenant-scoped). Saves the returned _id into {{tenantId}} for every later request."
+          }
+        },
+        {
+          "name": "List Tenants",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/tenants", "host": ["{{baseUrl}}"], "path": ["tenants"] }
+          }
+        },
+        {
+          "name": "Get Tenant",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/tenants/{{tenantId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["tenants", "{{tenantId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Rules",
+      "item": [
+        {
+          "name": "Create Rule (notify, greaterThan)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('ruleId', json._id ?? json.id);",
+                  "pm.test('201 Created', () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Notify on big orders\",\n  \"source\": \"generic\",\n  \"eventType\": \"order.created\",\n  \"conditions\": [\n    { \"field\": \"total\", \"operator\": \"greaterThan\", \"value\": 100 }\n  ],\n  \"actions\": [\n    { \"type\": \"notify\", \"config\": { \"url\": \"https://webhook.site/your-id-here\", \"message\": \"Big order came in\" } }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/rules", "host": ["{{baseUrl}}"], "path": ["rules"] },
+            "description": "Matches generic/order.created events where total > 100. Available operators: equals, greaterThan, contains. Saves the created rule's id into {{ruleId}}."
+          }
+        },
+        {
+          "name": "Create Rule (crmUpdate, contains)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sync VIP customers to CRM\",\n  \"source\": \"generic\",\n  \"eventType\": \"customer.updated\",\n  \"conditions\": [\n    { \"field\": \"tags\", \"operator\": \"contains\", \"value\": \"vip\" }\n  ],\n  \"actions\": [\n    { \"type\": \"crmUpdate\", \"config\": { \"endpoint\": \"https://webhook.site/your-id-here\", \"recordIdField\": \"customerId\", \"fields\": { \"tier\": \"vip\" } } }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/rules", "host": ["{{baseUrl}}"], "path": ["rules"] }
+          }
+        },
+        {
+          "name": "Create Rule (deliberately failing action, for dead-letter demo)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('failingRuleId', json._id ?? json.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Always fails (no url configured)\",\n  \"source\": \"generic\",\n  \"eventType\": \"order.failing\",\n  \"conditions\": [],\n  \"actions\": [\n    { \"type\": \"notify\", \"config\": {} }\n  ]\n}"
+            },
+            "url": { "raw": "{{baseUrl}}/rules", "host": ["{{baseUrl}}"], "path": ["rules"] },
+            "description": "notify with no config.url fails every attempt deterministically. Send a webhook matching source=generic/eventType=order.failing against this rule, then wait for JOB_MAX_ATTEMPTS retries to exhaust so it lands in /dead-letter."
+          }
+        },
+        {
+          "name": "List Rules",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rules?source=generic&eventType=order.created&active=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["rules"],
+              "query": [
+                { "key": "source", "value": "generic", "disabled": true },
+                { "key": "eventType", "value": "order.created", "disabled": true },
+                { "key": "active", "value": "true", "disabled": true }
+              ]
+            },
+            "description": "All query filters are optional."
+          }
+        },
+        {
+          "name": "Get Rule",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/rules/{{ruleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["rules", "{{ruleId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Rule (e.g. deactivate)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/rules/{{ruleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["rules", "{{ruleId}}"]
+            },
+            "description": "Any subset of name/conditions/actions/active. Bumps the rule's version rather than editing destructively."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Ingestion (signed webhooks)",
+      "item": [
+        {
+          "name": "Send Webhook (generic, matches notify rule)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Generic adapter: HMAC-SHA256(rawBody, tenant.webhookSecret), hex, in X-Webhook-Signature.",
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const body = pm.request.body.raw;",
+                  "const signature = CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: signature });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Event-Type", "value": "order.created" },
+              { "key": "X-Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"1001\",\n  \"total\": 250\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ingest/{{tenantId}}/generic",
+              "host": ["{{baseUrl}}"],
+              "path": ["ingest", "{{tenantId}}", "generic"]
+            },
+            "description": "202 accepted -> creates a WebhookEvent, matches 'Notify on big orders' (total > 100), creates a JobExecution + notify ActionAttempt. Check it in Jobs folder or the dashboard. The pre-request script signs the exact raw body Postman will send, so don't edit the body without re-running the request (the signature is recomputed each send)."
+          }
+        },
+        {
+          "name": "Send Webhook (duplicate delivery -> 200 duplicate)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const body = pm.request.body.raw;",
+                  "const signature = CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: signature });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Event-Type", "value": "order.created" },
+              { "key": "X-Idempotency-Key", "value": "order-1001-fixed-key" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"1001\",\n  \"total\": 250\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ingest/{{tenantId}}/generic",
+              "host": ["{{baseUrl}}"],
+              "path": ["ingest", "{{tenantId}}", "generic"]
+            },
+            "description": "Fixed X-Idempotency-Key. Send it twice: first call is 202 accepted, second is 200 duplicate with no new WebhookEvent/job created — proves exactly-once ingestion."
+          }
+        },
+        {
+          "name": "Send Webhook (deliberately failing rule)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const secret = pm.collectionVariables.get('webhookSecret');",
+                  "const body = pm.request.body.raw;",
+                  "const signature = CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.upsert({ key: 'X-Webhook-Signature', value: signature });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Event-Type", "value": "order.failing" },
+              { "key": "X-Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"9999\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ingest/{{tenantId}}/generic",
+              "host": ["{{baseUrl}}"],
+              "path": ["ingest", "{{tenantId}}", "generic"]
+            },
+            "description": "Matches the 'Always fails' rule (notify with no url). Retries JOB_MAX_ATTEMPTS times with exponential backoff (JOB_BACKOFF_MS), then the ActionAttempt moves to dead_letter and a DeadLetterQueue entry appears in the 4th folder."
+          }
+        },
+        {
+          "name": "Send Webhook (Shopify adapter)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Shopify adapter: HMAC-SHA256(rawBody, SHOPIFY_WEBHOOK_SECRET or tenant.webhookSecret), base64, in X-Shopify-Hmac-SHA256.",
+                  "const secret = pm.collectionVariables.get('shopifySecret');",
+                  "const body = pm.request.body.raw;",
+                  "const signature = CryptoJS.HmacSHA256(body, secret).toString(CryptoJS.enc.Base64);",
+                  "pm.request.headers.upsert({ key: 'X-Shopify-Hmac-SHA256', value: signature });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Shopify-Topic", "value": "orders/create" },
+              { "key": "X-Shopify-Webhook-Id", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 820982911946154508,\n  \"total_price\": \"250.00\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ingest/{{tenantId}}/shopify",
+              "host": ["{{baseUrl}}"],
+              "path": ["ingest", "{{tenantId}}", "shopify"]
+            },
+            "description": "eventType is taken from X-Shopify-Topic (not a payload field or X-Event-Type). Create a rule with source=shopify/eventType=orders/create first if you want this to match one. {{shopifySecret}} must equal the tenant's webhookSecret, or SHOPIFY_WEBHOOK_SECRET if the tenant has none set."
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Jobs",
+      "item": [
+        {
+          "name": "List Jobs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (Array.isArray(json) && json.length > 0) {",
+                  "  pm.collectionVariables.set('jobId', json[0].id);",
+                  "  console.log('jobId set to', json[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs?status=succeeded",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs"],
+              "query": [
+                { "key": "status", "value": "succeeded", "disabled": true }
+              ]
+            },
+            "description": "This is exactly what the dashboard's Jobs page calls. Optional ?status= (e.g. pending/succeeded/failed/dead_letter). Auto-saves the first job's id into {{jobId}}."
+          }
+        },
+        {
+          "name": "Get Job",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}"]
+            },
+            "description": "Includes the job's action attempts (status, attemptNumber, error) — same data the job detail page in the dashboard shows."
+          }
+        },
+        {
+          "name": "List Job Replays",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}/replays",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}", "replays"]
+            }
+          }
+        },
+        {
+          "name": "Replay Job",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"triggeredBy\": \"postman\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/jobs/{{jobId}}/replay",
+              "host": ["{{baseUrl}}"],
+              "path": ["jobs", "{{jobId}}", "replay"]
+            },
+            "description": "Re-dispatches every non-succeeded action on this job as a new ActionAttempt generation; already-succeeded actions are untouched. Records a JobReplay row."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Dead Letter",
+      "item": [
+        {
+          "name": "List Dead Letters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (Array.isArray(json) && json.length > 0) {",
+                  "  pm.collectionVariables.set('deadLetterId', json[0].id);",
+                  "  console.log('deadLetterId set to', json[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": { "raw": "{{baseUrl}}/dead-letter", "host": ["{{baseUrl}}"], "path": ["dead-letter"] },
+            "description": "Only has entries after the 'failing rule' webhook has exhausted JOB_MAX_ATTEMPTS retries — give it a few seconds/retries before calling this."
+          }
+        },
+        {
+          "name": "Get Dead Letter",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/dead-letter/{{deadLetterId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["dead-letter", "{{deadLetterId}}"]
+            }
+          }
+        },
+        {
+          "name": "Reprocess Dead Letter",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Id", "value": "{{tenantId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"triggeredBy\": \"postman\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/dead-letter/{{deadLetterId}}/reprocess",
+              "host": ["{{baseUrl}}"],
+              "path": ["dead-letter", "{{deadLetterId}}", "reprocess"]
+            },
+            "description": "Retries just this one dead-lettered action standalone, without replaying the whole job."
+          }
+        }
+      ]
+    }
+  ]
+}

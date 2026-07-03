@@ -45,6 +45,9 @@ export default function RootLayout({
                   <Link href="/rules" className="hover:text-accent">
                     Rules
                   </Link>
+                  <Link href="/audit" className="hover:text-accent">
+                    Audit Log
+                  </Link>
                 </nav>
               </div>
               <TenantSwitcher />

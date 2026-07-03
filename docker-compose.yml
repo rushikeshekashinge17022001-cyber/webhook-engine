@@ -39,6 +39,12 @@ services:
       JOB_BACKOFF_MS: ${JOB_BACKOFF_MS:-2000}
       WEBHOOK_DEFAULT_SECRET: ${WEBHOOK_DEFAULT_SECRET:-change-me-dev-secret}
       SHOPIFY_WEBHOOK_SECRET: ${SHOPIFY_WEBHOOK_SECRET:-change-me-shopify-secret}
+      MAX_WEBHOOK_BODY_SIZE: ${MAX_WEBHOOK_BODY_SIZE:-2mb}
+      ENQUEUE_TIMEOUT_MS: ${ENQUEUE_TIMEOUT_MS:-3000}
+      INGEST_RATE_LIMIT_TTL_MS: ${INGEST_RATE_LIMIT_TTL_MS:-60000}
+      INGEST_RATE_LIMIT_MAX: ${INGEST_RATE_LIMIT_MAX:-300}
+      DISPATCH_RECONCILE_INTERVAL_MS: ${DISPATCH_RECONCILE_INTERVAL_MS:-30000}
+      DISPATCH_RECONCILE_MAX_ATTEMPTS: ${DISPATCH_RECONCILE_MAX_ATTEMPTS:-10}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3001}
     depends_on:
@@ -53,6 +59,7 @@ services:
     working_dir: /workspace
     volumes:
       - .:/workspace
+      - root_node_modules:/workspace/node_modules
       - web_node_modules:/workspace/apps/web/node_modules
     command: sh -c "npm install && npm run dev --workspace=apps/web"
     ports:
@@ -65,4 +72,5 @@ services:
 volumes:
   mongo_data:
   redis_data:
+  root_node_modules:
   web_node_modules:

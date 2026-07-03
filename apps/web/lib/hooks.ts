@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
-import type { JobExecutionStatus, JobExecutionSummary, JobStatusDetail, JobReplay, Rule } from "./types";
+import type { AuditLogEntry, JobExecutionStatus, JobExecutionSummary, JobStatusDetail, JobReplay, Rule } from "./types";
 
 interface AsyncResource<T> {
   data: T | undefined;
@@ -75,4 +75,8 @@ export function useJobReplays(tenantId: string | null, id: string): AsyncResourc
 
 export function useRules(tenantId: string | null): AsyncResource<Rule[]> {
   return useAsync(() => (tenantId ? api.listRules(tenantId) : Promise.resolve([])), [tenantId]);
+}
+
+export function useAuditLog(tenantId: string | null): AsyncResource<AuditLogEntry[]> {
+  return useAsync(() => (tenantId ? api.listAuditLog(tenantId) : Promise.resolve([])), [tenantId]);
 }

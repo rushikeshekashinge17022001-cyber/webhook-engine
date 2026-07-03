@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import compression from 'compression';
 import { AppModule } from './app.module';
@@ -14,10 +15,22 @@ async function bootstrap() {
   // verification (webhook-signature.guard.ts) must hash the raw bytes,
   // since re-serializing the parsed JSON is not guaranteed to reproduce
   // what the sender actually signed (key order, whitespace, etc.).
-  const app = await NestFactory.create(AppModule, {
+  //
+  // bodyParser: false here, with useBodyParser called explicitly below,
+  // because Nest's default body-parser middleware has no configured size
+  // cap beyond express's own default (100kb) — too small for some real
+  // webhook payloads, and not an intentional choice either way. An
+  // unbounded/mismatched limit is a DoS surface on a public endpoint:
+  // request bodies are buffered into memory before any guard (including
+  // the signature check) ever runs.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     rawBody: true,
+    bodyParser: false,
   });
+  const maxBodySize = process.env.MAX_WEBHOOK_BODY_SIZE ?? '2mb';
+  app.useBodyParser('json', { limit: maxBodySize });
+  app.useBodyParser('urlencoded', { limit: maxBodySize, extended: true });
   app.useLogger(app.get(CorrelationLoggerService));
 
   app.use(helmet());

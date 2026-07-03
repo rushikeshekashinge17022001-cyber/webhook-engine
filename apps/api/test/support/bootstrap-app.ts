@@ -1,12 +1,13 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { HttpExceptionFilter } from '../../src/common/filters/http-exception.filter';
 import { CorrelationIdInterceptor } from '../../src/common/interceptors/correlation-id.interceptor';
 import { TenantContextInterceptor } from '../../src/common/interceptors/tenant-context.interceptor';
 
 export interface TestApp {
-  app: INestApplication;
+  app: NestExpressApplication;
   moduleFixture: TestingModule;
   mongod: MongoMemoryServer;
   close: () => Promise<void>;
@@ -53,7 +54,13 @@ export async function bootstrapTestApp(): Promise<TestApp> {
     imports: [AppModule],
   }).compile();
 
-  const app = moduleFixture.createNestApplication({ rawBody: true });
+  const app = moduleFixture.createNestApplication<NestExpressApplication>({
+    rawBody: true,
+    bodyParser: false,
+  });
+  const maxBodySize = process.env.MAX_WEBHOOK_BODY_SIZE ?? '2mb';
+  app.useBodyParser('json', { limit: maxBodySize });
+  app.useBodyParser('urlencoded', { limit: maxBodySize, extended: true });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(

@@ -21,7 +21,12 @@ set -euo pipefail
 TENANT_ID="${1:?Usage: send-webhook.sh <tenantId> [secret] [eventType] [body] [source]}"
 SECRET="${2:-dev-secret}"
 EVENT_TYPE="${3:-order.created}"
-BODY="${4:-{\"orderId\":\"$(date +%s)\",\"total\":750}}"
+# Not inlined as ${4:-{"orderId":...}} — bash's parser mismatches the
+# literal braces in that default word and appends a stray trailing "}" to
+# BODY even when $4 IS provided (verified: bash -c 'X=hi; Y="${X:-{\"a\":1}}"; echo $Y'
+# prints "hi}"). Building the default separately sidesteps the ambiguity.
+DEFAULT_BODY="{\"orderId\":\"$(date +%s)\",\"total\":750}"
+BODY="${4:-$DEFAULT_BODY}"
 SOURCE="${5:-generic}"
 API_URL="${API_URL:-http://localhost:3000}"
 IDEMPOTENCY_KEY="${IDEMPOTENCY_KEY:-req-$(date +%s%N)}"

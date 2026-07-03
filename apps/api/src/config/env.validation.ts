@@ -22,6 +22,14 @@ export const envValidationSchema = Joi.object({
 
   WEBHOOK_DEFAULT_SECRET: Joi.string().required(),
   SHOPIFY_WEBHOOK_SECRET: Joi.string().required(),
+  MAX_WEBHOOK_BODY_SIZE: Joi.string().default('2mb'),
+  ENQUEUE_TIMEOUT_MS: Joi.number().default(3000),
+
+  INGEST_RATE_LIMIT_TTL_MS: Joi.number().default(60_000),
+  INGEST_RATE_LIMIT_MAX: Joi.number().default(300),
+
+  DISPATCH_RECONCILE_INTERVAL_MS: Joi.number().default(30_000),
+  DISPATCH_RECONCILE_MAX_ATTEMPTS: Joi.number().default(10),
 
   LOG_LEVEL: Joi.string()
     .valid('trace', 'debug', 'info', 'warn', 'error')

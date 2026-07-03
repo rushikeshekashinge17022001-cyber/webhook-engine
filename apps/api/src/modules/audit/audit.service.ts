@@ -38,4 +38,14 @@ export class AuditService {
       () => this.auditLogModel.create({ ...entry, correlationId }),
     );
   }
+
+  /**
+   * Tenant-scoped by tenantScopePlugin off the active request context (set
+   * by TenantGuard/TenantContextInterceptor) — same pattern as
+   * dead-letter.controller.ts's findMany(), no explicit tenantId filter
+   * needed here.
+   */
+  async findMany(): Promise<AuditLogDocument[]> {
+    return this.auditLogModel.find().sort({ createdAt: -1 }).exec();
+  }
 }

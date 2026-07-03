@@ -1,5 +1,6 @@
 import type {
   ActionAttemptStatus,
+  AuditLogEntry,
   CreateRuleInput,
   DeadLetterEntry,
   JobExecutionStatus,
@@ -120,6 +121,12 @@ export function listDeadLetter(tenantId: string): Promise<DeadLetterEntry[]> {
 
 export function reprocessDeadLetter(tenantId: string, id: string, triggeredBy: string): Promise<unknown> {
   return request(`/dead-letter/${id}/reprocess`, { method: "POST", tenantId, body: { triggeredBy } });
+}
+
+// ---- Audit log ----
+
+export function listAuditLog(tenantId: string): Promise<AuditLogEntry[]> {
+  return request<AuditLogEntry[]>("/audit-log", { tenantId });
 }
 
 export const REPLAYABLE_JOB_STATUSES: JobExecutionStatus[] = ["failed", "dead_letter"];

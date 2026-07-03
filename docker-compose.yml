@@ -1,0 +1,68 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      # Host-side port only — container-to-container traffic (api -> redis)
+      # always uses 6379 over the internal network regardless of this
+      # mapping. Not 6379 on the host because Windows/Hyper-V reserves TCP
+      # port ranges dynamically (see `netsh interface ipv4 show
+      # excludedportrange protocol=tcp`) and 6379 commonly falls inside one,
+      # which fails with a permissions-looking bind error that has nothing
+      # to do with something else actually using the port.
+      - "16379:6379"
+    volumes:
+      - redis_data:/data
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      MONGODB_URI: mongodb://mongo:27017/webhook-engine
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-5}
+      JOB_BACKOFF_MS: ${JOB_BACKOFF_MS:-2000}
+      WEBHOOK_DEFAULT_SECRET: ${WEBHOOK_DEFAULT_SECRET:-change-me-dev-secret}
+      SHOPIFY_WEBHOOK_SECRET: ${SHOPIFY_WEBHOOK_SECRET:-change-me-shopify-secret}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3001}
+    depends_on:
+      - mongo
+      - redis
+
+  web:
+    # Dev-mode container rather than a production build/Dockerfile — the UI
+    # is explicitly out-of-scope for polish/DevOps investment per the
+    # brief; this is enough to bring the whole system up with one command.
+    image: node:20-alpine
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      - web_node_modules:/workspace/apps/web/node_modules
+    command: sh -c "npm install && npm run dev --workspace=apps/web"
+    ports:
+      - "3001:3001"
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000}
+    depends_on:
+      - api
+
+volumes:
+  mongo_data:
+  redis_data:
+  web_node_modules:
